@@ -19,6 +19,7 @@
 (define-constant ERR-INVALID-RECIPIENT (err u107))
 (define-constant ERR-INVALID-TRANSFER-ID (err u108))
 (define-constant ERR-SELF-TRANSFER-PROHIBITED (err u109))
+(define-constant ERR-INVALID-MEMO (err u110))
 
 ;; CONFIGURATION CONSTANTS
 
@@ -187,6 +188,13 @@
       (current-user-count (default-to u0 
         (get total-transfers 
           (map-get? user-transfer-count { user-principal: transfer-creator }))))
+      ;; Create a safe memo value by explicit construction
+      (safe-memo-content (if (is-some optional-memo)
+                          (let ((memo-str (unwrap-panic optional-memo)))
+                            (if (<= (len memo-str) max-memo-length)
+                              (some memo-str)
+                              none))
+                          none))
     )
     
     ;; Protocol operational check
@@ -199,6 +207,13 @@
     (asserts! (> amount-to-lock u0) ERR-INSUFFICIENT-BALANCE)
     (asserts! (>= (stx-get-balance transfer-creator) amount-to-lock) ERR-INSUFFICIENT-BALANCE)
     
+    ;; Validate memo if provided
+    (match optional-memo
+      memo-string 
+        (asserts! (<= (len memo-string) max-memo-length) ERR-INVALID-MEMO)
+      true ;; none case is valid
+    )
+    
     ;; Transfer STX to contract escrow
     (try! (stx-transfer? amount-to-lock transfer-creator (as-contract tx-sender)))
     
@@ -209,7 +224,7 @@
         originator-address: transfer-creator,
         destination-address: recipient-principal,
         locked-amount: amount-to-lock,
-        memo-content: optional-memo,
+        memo-content: safe-memo-content,
         execution-block-height: target-execution-block,
         has-been-executed: false,
         creation-block-height: current-block,
